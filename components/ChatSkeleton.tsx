@@ -16,8 +16,8 @@ export function ChatSkeleton({ isExiting = false }: ChatSkeletonProps) {
       }`}
     >
       {/* Sidebar Skeleton (Desktop) */}
-      <aside className="hidden w-[280px] shrink-0 flex-col justify-between border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-3.5 lg:flex">
-        <div className="space-y-4">
+      <aside className="hidden w-[264px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-sidebar)] p-3.5 lg:flex">
+        <div className="flex-1 space-y-4">
           {/* Brand + Collapse */}
           <div className="flex items-center justify-between px-1 py-1">
             <div className="flex items-center gap-2.5">
@@ -57,16 +57,6 @@ export function ChatSkeleton({ isExiting = false }: ChatSkeletonProps) {
             <div className="skeleton-shimmer h-9 w-[80%] rounded-xl opacity-60" />
           </div>
         </div>
-
-        {/* User Profile Card Skeleton */}
-        <div className="flex items-center gap-3 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-2.5">
-          <div className="skeleton-shimmer h-9 w-9 shrink-0 rounded-full" />
-          <div className="flex-1 space-y-1.5">
-            <div className="skeleton-shimmer h-3.5 w-24 rounded" />
-            <div className="skeleton-shimmer h-2.5 w-16 rounded opacity-70" />
-          </div>
-          <div className="skeleton-shimmer h-7 w-7 rounded-lg" />
-        </div>
       </aside>
 
       {/* Main Content Skeleton */}
@@ -86,32 +76,18 @@ export function ChatSkeleton({ isExiting = false }: ChatSkeletonProps) {
 
         {/* Center Hero Skeleton */}
         <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-8">
-          {/* Glowing Orb Placeholder */}
-          <div className="relative mb-6 flex items-center justify-center">
-            <div className="absolute h-24 w-24 rounded-full bg-indigo-500/10 blur-2xl" />
-            <div className="skeleton-shimmer h-14 w-14 rounded-2xl" />
-          </div>
+          <div className="skeleton-shimmer mb-5 h-12 w-12 rounded-2xl" />
 
-          {/* Greeting Lines */}
-          <div className="mb-8 flex w-full max-w-md flex-col items-center gap-3">
-            <div className="skeleton-shimmer h-8 w-72 rounded-xl sm:w-80" />
-            <div className="skeleton-shimmer h-4 w-56 rounded-lg opacity-75 sm:w-64" />
-          </div>
+          <div className="skeleton-shimmer mb-7 h-8 w-72 rounded-xl sm:w-80" />
 
-          {/* 4 Suggestion Cards Grid */}
-          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
             {[0, 1, 2, 3].map((idx) => (
               <div
                 key={idx}
-                className="flex flex-col gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 p-4"
+                className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/50 px-4 py-3"
                 style={{ opacity: 1 - idx * 0.08 }}
               >
-                <div className="flex items-center gap-2.5">
-                  <div className="skeleton-shimmer h-8 w-8 rounded-xl" />
-                  <div className="skeleton-shimmer h-4 w-32 rounded-md" />
-                </div>
-                <div className="skeleton-shimmer h-3 w-full rounded" />
-                <div className="skeleton-shimmer h-3 w-4/5 rounded opacity-75" />
+                <div className="skeleton-shimmer h-4 w-4/5 rounded-md" />
               </div>
             ))}
           </div>

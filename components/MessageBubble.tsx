@@ -207,15 +207,10 @@ export function MessageBubble({
       </div>
 
       <div className="min-w-0 flex-1 space-y-2.5">
-        {/* Assistant Name & Badges */}
+        {/* Assistant message header */}
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-[var(--text-primary)]">
             {model.name}
-          </span>
-          <span
-            className={`rounded-full bg-gradient-to-r ${model.accentGradient} px-2 py-0.5 text-[10px] font-semibold tracking-wide text-white`}
-          >
-            {model.badge}
           </span>
           {message.usedWebSearch && (
             <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-400">

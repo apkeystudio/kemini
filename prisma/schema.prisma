@@ -1,0 +1,163 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  Member
+  Admin
+}
+
+enum MembershipStatus {
+  Active
+  Deactive
+}
+
+model User {
+  id                  Int                  @id @default(autoincrement())
+  uuid                String               @unique @default(uuid()) @db.Uuid
+  fullName            String               @map("full_name")
+  username            String               @unique
+  email               String               @unique
+  password            String
+  createdAt           DateTime             @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt           DateTime             @updatedAt @map("update_at") @db.Timestamptz(6)
+  roles               UserRole[]
+  profile             UserProfile?
+  historyMemberships  HistoryMembership[]
+  membership          UserMembership?
+  authSessions        AuthSession[]
+  passwordResetTokens PasswordResetToken[]
+
+  @@map("user")
+}
+
+model AuthSession {
+  id        Int      @id @default(autoincrement())
+  userUuid  String   @map("user_uuid") @db.Uuid
+  tokenHash String   @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userUuid], references: [uuid], onDelete: Cascade)
+
+  @@index([userUuid])
+  @@map("auth_session")
+}
+
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userUuid  String    @unique @map("user_uuid") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("create_at") @db.Timestamptz(6)
+  user      User      @relation(fields: [userUuid], references: [uuid], onDelete: Cascade)
+
+  @@map("password_reset_token")
+}
+
+model UserRole {
+  id        Int      @id @default(autoincrement())
+  userUuid  String   @map("user_uuid") @db.Uuid
+  role      Role
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  user      User     @relation(fields: [userUuid], references: [uuid], onDelete: Cascade)
+
+  @@unique([userUuid, role])
+  @@map("user_role")
+}
+
+model UserProfile {
+  id                Int      @id @default(autoincrement())
+  userUuid          String   @unique @map("user_uuid") @db.Uuid
+  role              Role
+  profilePictureUrl String?  @map("profile_picture_url")
+  apiKey            String?  @map("api_key")
+  createdAt         DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  user              User     @relation(fields: [userUuid], references: [uuid], onDelete: Cascade)
+
+  @@map("user_profile")
+}
+
+model WebsiteSettings {
+  id                Int      @id @default(autoincrement())
+  siteName          String   @map("site_name")
+  email             String
+  instagramUrl      String?  @map("instagram_url")
+  facebookUrl       String?  @map("facebook_url")
+  telegramUrl       String?  @map("telegram_url")
+  whatsappContact   String?  @map("whatsapp_contact")
+  imagekitUrl       String?  @map("imagekit_url")
+  imagekitPublic    String?  @map("imagekit_public")
+  imagekitPrivate   String?  @map("imagekit_private")
+  tripayMerchant    String?  @map("tripay_merchant")
+  tripayApiKey      String?  @map("tripay_api_key")
+  tripayPrivateKey  String?  @map("tripay_private_key")
+  cryptomusMerchant String?  @map("cryptomu_merchant")
+  cryptomusPayment  String?  @map("cryptomus_payment")
+  cryptomusPayout   String?  @map("cryptomu_payout")
+  createdAt         DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("settings_website")
+}
+
+model Plan {
+  id                 Int                 @id @default(autoincrement())
+  name               String
+  durationDays       Int                 @map("duration")
+  limitChatDaily     Int                 @map("limit_chat_daily")
+  limitVideoDaily    Int                 @map("limit_video_daily")
+  limitCodeDaily     Int                 @map("limit_code_daily")
+  limitImageDaily    Int                 @map("limit_image_daily")
+  tokenMonthly       BigInt              @map("token_monthly")
+  priceIdr           Decimal             @map("price_idr") @db.Decimal(14, 2)
+  priceUsd           Decimal             @map("price_usd") @db.Decimal(14, 2)
+  createdAt          DateTime            @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("update_at") @db.Timestamptz(6)
+  historyMemberships HistoryMembership[]
+  memberships        UserMembership[]
+
+  @@map("plan")
+}
+
+model HistoryMembership {
+  id                Int      @id @default(autoincrement())
+  userUuid          String   @map("user_uuid") @db.Uuid
+  planId            Int      @map("id_plan")
+  paymentStatus     String   @map("payment_status")
+  detailTransaction Json     @map("detail_transaction")
+  createdAt         DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+  user              User     @relation(fields: [userUuid], references: [uuid], onDelete: Restrict)
+  plan              Plan     @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([userUuid])
+  @@index([planId])
+  @@map("history_membership")
+}
+
+model UserMembership {
+  id        Int              @id @default(autoincrement())
+  userUuid  String           @unique @map("user_uuid") @db.Uuid
+  planId    Int              @map("id_plan")
+  status    MembershipStatus
+  createdAt DateTime         @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @map("update_at") @db.Timestamptz(6)
+  user      User             @relation(fields: [userUuid], references: [uuid], onDelete: Restrict)
+  plan      Plan             @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([planId])
+  @@map("user_membership")
+}

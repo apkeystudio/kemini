@@ -1,6 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { hasActiveSessionAction } from "@/app/auth/actions";
+import { ensureAuthenticated } from "@/lib/auth-session-utils";
 import {
   AI_MODELS,
   Attachment,
@@ -19,15 +22,11 @@ import { ChatSkeleton } from "./ChatSkeleton";
 import {
   AIChatLogo,
   ArrowDownIcon,
-  BrainIcon,
   CheckIcon,
   ChevronDownIcon,
-  CodeIcon,
-  GlobeIcon,
   MoonIcon,
   PlusIcon,
   SidebarIcon,
-  SparkleIcon,
   SunIcon,
 } from "./Icons";
 import { MessageBubble } from "./MessageBubble";
@@ -38,6 +37,10 @@ function getFormattedTime() {
 }
 
 export function AIChatWorkspace() {
+  const router = useRouter();
+  const checkGenerationAccess = () =>
+    ensureAuthenticated(hasActiveSessionAction, () => router.push("/auth/login"));
+
   // Website Load Skeleton State
   const [isBooting, setIsBooting] = useState(true);
   const [isSkeletonExiting, setIsSkeletonExiting] = useState(false);
@@ -114,13 +117,6 @@ export function AIChatWorkspace() {
       setIsSkeletonExiting(false);
     }, 1350);
   }, [clearBootTimers]);
-
-  // Replay website load skeleton from user action
-  const replayBootSkeleton = useCallback(() => {
-    setIsBooting(true);
-    setIsSkeletonExiting(false);
-    scheduleSkeletonExit();
-  }, [scheduleSkeletonExit]);
 
   // Initial mount: skeleton starts visible via initial state, schedule exit
   useEffect(() => {
@@ -314,9 +310,10 @@ export function AIChatWorkspace() {
     []
   );
 
-  const handleSendMessage = (overridePrompt?: string) => {
+  const handleSendMessage = async (overridePrompt?: string) => {
     const promptText = (overridePrompt ?? input).trim();
     if (!promptText && attachments.length === 0) return;
+    if (!(await checkGenerationAccess())) return;
 
     stopGeneration();
     setShowScrollBottom(false);
@@ -396,9 +393,8 @@ export function AIChatWorkspace() {
     );
   };
 
-  const handleRegenerate = (assistantMsgIndex: number) => {
+  const handleRegenerate = async (assistantMsgIndex: number) => {
     if (!activeConversation) return;
-    stopGeneration();
 
     // Find preceding user message
     const precedingUser = [...activeConversation.messages.slice(0, assistantMsgIndex)]
@@ -406,6 +402,9 @@ export function AIChatWorkspace() {
       .find((m) => m.role === "user");
 
     if (!precedingUser) return;
+    if (!(await checkGenerationAccess())) return;
+
+    stopGeneration();
 
     const targetMsg = activeConversation.messages[assistantMsgIndex];
     const shouldThink = deepThink || Boolean(currentModel.thinkingByDefault);
@@ -501,21 +500,6 @@ export function AIChatWorkspace() {
     ]);
   };
 
-  const getSuggestionIcon = (
-    category: (typeof SUGGESTIONS_BY_MODE)["chat"][number]["category"]
-  ) => {
-    switch (category) {
-      case "coding":
-        return <CodeIcon className="h-4 w-4" />;
-      case "analysis":
-        return <BrainIcon className="h-4 w-4" />;
-      case "creative":
-        return <SparkleIcon className="h-4 w-4" />;
-      case "concept":
-        return <GlobeIcon className="h-4 w-4" />;
-    }
-  };
-
   return (
     <>
       {isBooting && <ChatSkeleton isExiting={isSkeletonExiting} />}
@@ -533,15 +517,12 @@ export function AIChatWorkspace() {
           activeMode={activeMode}
           isOpenDesktop={isSidebarDesktop}
           isOpenMobile={isSidebarMobile}
-          isDark={isDark}
           onCloseMobile={() => setIsSidebarMobile(false)}
           onToggleDesktop={() => setIsSidebarDesktop((prev) => !prev)}
           onSelectMode={handleSelectMode}
           onSelectConversation={handleSelectConversation}
           onNewChat={handleNewChat}
           onDeleteConversation={handleDeleteConversation}
-          onToggleTheme={() => setIsDark((prev) => !prev)}
-          onReplaySkeleton={replayBootSkeleton}
         />
 
         {/* Main Workspace */}
@@ -685,59 +666,27 @@ export function AIChatWorkspace() {
               {!activeConversation ? (
                 /* Welcome / Empty State */
                 <div className="my-auto flex flex-col items-center py-10 text-center">
-                  <div className="animate-fade-up relative mb-6">
-                    <div className="absolute -inset-4 rounded-full bg-gradient-to-tr from-indigo-500/30 via-violet-500/20 to-cyan-400/30 blur-2xl" />
-                    <AIChatLogo className="animate-orb-float relative h-16 w-16 rounded-2xl" />
-                  </div>
+                  <AIChatLogo className="mb-5 h-12 w-12 rounded-2xl" />
 
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${currentModeConfig.accentClass}`}
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${currentModeConfig.accentClass}`}
                   >
                     {currentModeConfig.label}
                   </span>
 
-                  <h1 className="animate-fade-up mt-3 bg-gradient-to-r from-[var(--text-primary)] via-indigo-400 to-cyan-400 bg-clip-text text-3xl font-bold tracking-tight text-transparent [animation-delay:80ms] sm:text-4xl">
+                  <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
                     {currentModeConfig.greeting}
                   </h1>
-                  <p className="animate-fade-up mt-3 max-w-lg text-sm leading-relaxed text-[var(--text-muted)] [animation-delay:160ms] sm:text-base">
-                    {currentModeConfig.description}
-                  </p>
 
-                  {/* Capability Pills */}
-                  <div className="animate-fade-up mt-5 flex flex-wrap items-center justify-center gap-2 [animation-delay:220ms]">
-                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-3 py-1 text-xs text-[var(--text-secondary)]">
-                      ⚡ Streaming Real-time
-                    </span>
-                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-3 py-1 text-xs text-[var(--text-secondary)]">
-                      🧠 Mode Penalaran Bertahap
-                    </span>
-                    <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)]/80 px-3 py-1 text-xs text-[var(--text-secondary)]">
-                      💻 Blok Kode Interaktif
-                    </span>
-                  </div>
-
-                  {/* Suggestion Grid */}
-                  <div className="animate-fade-up mt-8 grid w-full grid-cols-1 gap-3 text-left [animation-delay:280ms] sm:grid-cols-2">
+                  <div className="mt-7 grid w-full grid-cols-1 gap-2 text-left sm:grid-cols-2">
                     {currentSuggestions.map((item) => (
                       <button
                         key={item.id}
                         type="button"
                         onClick={() => handleSendMessage(item.prompt)}
-                        className="group relative flex flex-col gap-2 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/75 p-4 text-left transition-all duration-300 hover:-translate-y-1 hover:border-indigo-500/40 hover:bg-[var(--bg-surface)] hover:shadow-lg hover:shadow-indigo-500/10 active:scale-[0.99]"
+                        className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/60 px-4 py-3 text-left text-sm font-medium text-[var(--text-secondary)] transition-colors hover:border-indigo-500/40 hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)] active:scale-[0.99]"
                       >
-                        <div className="flex items-center gap-2.5">
-                          <span
-                            className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-transform duration-300 group-hover:scale-110 ${item.accent}`}
-                          >
-                            {getSuggestionIcon(item.category)}
-                          </span>
-                          <span className="text-sm font-semibold text-[var(--text-primary)]">
-                            {item.title}
-                          </span>
-                        </div>
-                        <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                          {item.subtitle}
-                        </p>
+                        {item.title}
                       </button>
                     ))}
                   </div>
