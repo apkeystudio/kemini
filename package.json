@@ -1,10 +1,10 @@
-{
+﻿{
   "name": "aichat",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
     "test:auth": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --test lib/auth-crypto.test.mts lib/auth-validation.test.mts lib/auth-email-config.test.mts lib/auth-reset-delivery.test.mts lib/auth-session-utils.test.mts"
