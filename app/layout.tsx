@@ -18,6 +18,9 @@ export const metadata: Metadata = {
   title: "AI Chat — Asisten AI Cerdas & Cepat",
   description:
     "AI Chat adalah asisten AI modern untuk menulis, coding, analisis, dan brainstorming dengan animasi interaktif.",
+  verification: {
+    google: "gp9pJEW_C4c_CBb8oTG-3-v3o2nXzRs7daGf1SSeSKg",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
