@@ -13,9 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AI Chat — Asisten AI Cerdas & Cepat",
+  title: "Kemini — Asisten AI Cerdas & Cepat",
   description:
-    "AI Chat adalah asisten AI modern untuk menulis, coding, analisis, dan brainstorming dengan animasi interaktif.",
+    "Kemini adalah asisten AI modern untuk menulis, coding, analisis, dan brainstorming dengan animasi interaktif.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
