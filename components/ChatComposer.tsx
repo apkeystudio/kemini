@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useRef, useState } from "react";
-import { Attachment } from "@/lib/chat-data";
+import { Attachment, ModelId } from "@/lib/chat-data";
 import {
   BrainIcon,
+  ChevronDownIcon,
   CloseIcon,
   GlobeIcon,
   MicIcon,
@@ -11,6 +12,14 @@ import {
   SendIcon,
   StopIcon,
 } from "./Icons";
+
+// Provider options sesuai nama di database
+const PROVIDERS: { label: string; modelId: ModelId }[] = [
+  { label: "GPT-4o", modelId: "omni" },
+  { label: "GPT 5", modelId: "coder" },
+  { label: "DeepSeek R1", modelId: "reasoner" },
+  { label: "LLAMA 3.3", modelId: "creative" },
+];
 
 interface ChatComposerProps {
   input: string;
@@ -26,6 +35,8 @@ interface ChatComposerProps {
   onRemoveAttachment: (id: string) => void;
   onSend: () => void;
   onStop: () => void;
+  selectedModel: ModelId;
+  onSelectModel: (modelId: ModelId) => void;
 }
 
 export function ChatComposer({
@@ -42,10 +53,25 @@ export function ChatComposer({
   onRemoveAttachment,
   onSend,
   onStop,
+  selectedModel,
+  onSelectModel,
 }: ChatComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isListening, setIsListening] = useState(false);
+  const [isProviderOpen, setIsProviderOpen] = useState(false);
+  const providerRef = useRef<HTMLDivElement>(null);
+
+  // Tutup dropdown saat klik luar
+  React.useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (providerRef.current && !providerRef.current.contains(e.target as Node)) {
+        setIsProviderOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   const adjustHeight = () => {
     const el = textareaRef.current;
@@ -81,6 +107,7 @@ export function ChatComposer({
     }, 1700);
   };
 
+  const selectedProvider = PROVIDERS.find((p) => p.modelId === selectedModel) ?? PROVIDERS[0];
   const canSend = Boolean(input.trim() || attachments.length > 0);
 
   return (
@@ -121,11 +148,7 @@ export function ChatComposer({
             adjustHeight();
           }}
           onKeyDown={handleKeyDown}
-          placeholder={
-            isListening
-              ? "Mendengarkan suara Anda..."
-              : placeholder
-          }
+          placeholder={isListening ? "Mendengarkan suara Anda..." : placeholder}
           className="max-h-[180px] w-full resize-none bg-transparent px-2 py-1 text-[15px] leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
         />
 
@@ -150,6 +173,53 @@ export function ChatComposer({
             >
               <PaperclipIcon className="h-4 w-4" />
             </button>
+
+            {/* Provider Selector */}
+            <div ref={providerRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setIsProviderOpen((prev) => !prev)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-indigo-500/40 bg-indigo-500/10 px-3 text-xs font-medium text-indigo-400 transition-all duration-200 hover:bg-indigo-500/20 active:scale-95"
+              >
+                <span>{selectedProvider.label}</span>
+                <ChevronDownIcon
+                  className={`h-3 w-3 transition-transform duration-200 ${
+                    isProviderOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {isProviderOpen && (
+                <div className="animate-pop-in absolute bottom-full left-0 z-30 mb-2 w-44 overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-xl shadow-black/20 backdrop-blur-xl">
+                  <div className="px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Pilih Provider
+                  </div>
+                  {PROVIDERS.map((provider) => {
+                    const isActive = provider.modelId === selectedModel;
+                    return (
+                      <button
+                        key={provider.modelId}
+                        type="button"
+                        onClick={() => {
+                          onSelectModel(provider.modelId);
+                          setIsProviderOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between px-3 py-2 text-left text-sm transition-colors ${
+                          isActive
+                            ? "bg-indigo-500/15 text-indigo-400"
+                            : "text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <span className="font-medium">{provider.label}</span>
+                        {isActive && (
+                          <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
@@ -179,7 +249,6 @@ export function ChatComposer({
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Voice Input Button with Waveform */}
             <button
               type="button"
               onClick={handleVoiceToggle}
@@ -202,7 +271,6 @@ export function ChatComposer({
               )}
             </button>
 
-            {/* Send or Stop Button */}
             {isGenerating ? (
               <button
                 type="button"

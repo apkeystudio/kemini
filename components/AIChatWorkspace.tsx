@@ -2,20 +2,19 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { hasActiveSessionAction } from "@/app/auth/actions";
+import { hasActiveSessionAction, getSessionUserAction } from "@/app/auth/actions";
 import { ensureAuthenticated } from "@/lib/auth-session-utils";
 import {
   AI_MODELS,
   Attachment,
   Conversation,
-  INITIAL_CONVERSATIONS,
   ModelId,
   SUGGESTIONS_BY_MODE,
   WORKSPACE_MODES,
   WorkspaceMode,
   createUniqueId,
-  generateMockAIResponse,
 } from "@/lib/chat-data";
+import { sendChatToAPI } from "@/lib/chat-client";
 import { ChatComposer } from "./ChatComposer";
 import { ChatSidebar } from "./ChatSidebar";
 import { ChatSkeleton } from "./ChatSkeleton";
@@ -36,34 +35,32 @@ function getFormattedTime() {
   return now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 }
 
+const PROVIDER_NAME_MAP: Record<ModelId, string> = {
+  omni: "GPT-4o",
+  reasoner: "DeepSeek R1",
+  coder: "GPT 5",
+  creative: "LLAMA 3.3",
+};
+
 export function AIChatWorkspace() {
   const router = useRouter();
   const checkGenerationAccess = () =>
     ensureAuthenticated(hasActiveSessionAction, () => router.push("/auth/login"));
 
-  // Website Load Skeleton State
   const [isBooting, setIsBooting] = useState(true);
   const [isSkeletonExiting, setIsSkeletonExiting] = useState(false);
-
-  // Theme & Layout State
   const [isDark, setIsDark] = useState(true);
   const [isSidebarDesktop, setIsSidebarDesktop] = useState(true);
   const [isSidebarMobile, setIsSidebarMobile] = useState(false);
-
-  // Chat State
-  const [conversations, setConversations] = useState<Conversation[]>(INITIAL_CONVERSATIONS);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [activeMode, setActiveMode] = useState<WorkspaceMode>("chat");
   const [selectedModel, setSelectedModel] = useState<ModelId>("omni");
   const [isModelMenuOpen, setIsModelMenuOpen] = useState(false);
-
-  // Composer State
   const [input, setInput] = useState("");
   const [deepThink, setDeepThink] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-
-  // Streaming State
   const [streamingMsgId, setStreamingMsgId] = useState<string | null>(null);
   const [thinkingMsgId, setThinkingMsgId] = useState<string | null>(null);
   const [isTransitioningView, setIsTransitioningView] = useState(false);
@@ -109,52 +106,103 @@ export function AIChatWorkspace() {
 
   const scheduleSkeletonExit = useCallback(() => {
     clearBootTimers();
-    bootFadeTimerRef.current = setTimeout(() => {
-      setIsSkeletonExiting(true);
-    }, 900);
+    bootFadeTimerRef.current = setTimeout(() => setIsSkeletonExiting(true), 900);
     bootDoneTimerRef.current = setTimeout(() => {
       setIsBooting(false);
       setIsSkeletonExiting(false);
     }, 1350);
   }, [clearBootTimers]);
 
-  // Initial mount: skeleton starts visible via initial state, schedule exit
+  // Boot skeleton
   useEffect(() => {
     scheduleSkeletonExit();
     return clearBootTimers;
   }, [scheduleSkeletonExit, clearBootTimers]);
 
-  // Sync dark mode class on <html>
+  // Load riwayat chat dari MongoDB berdasarkan userUuid
+  useEffect(() => {
+    const loadHistory = async () => {
+      const userUuid = await getSessionUserAction();
+      if (!userUuid) return;
+
+      try {
+        const res = await fetch(`/api/chat/history?userUuid=${encodeURIComponent(userUuid)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.conversations || data.conversations.length === 0) return;
+
+        const loaded: Conversation[] = data.conversations.map((conv: any) => {
+          const messages = conv.messages.map((msg: any, i: number) => ({
+            id: `${conv.conversationId}-${i}`,
+            role: msg.role as "user" | "assistant",
+            content: msg.content,
+            timestamp: new Date(msg.timestamp).toLocaleTimeString("id-ID", {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+            modelId: conv.modelId as ModelId,
+            providerName: PROVIDER_NAME_MAP[conv.modelId as ModelId] ?? "GPT-4o",
+            feedback: null,
+          }));
+
+          const updatedAt = new Date(conv.updatedAt);
+          const now = new Date();
+          const diffDays = Math.floor(
+            (now.getTime() - updatedAt.getTime()) / (1000 * 60 * 60 * 24)
+          );
+          const group: Conversation["group"] =
+            diffDays === 0 ? "Hari Ini" : diffDays === 1 ? "Kemarin" : "7 Hari Terakhir";
+
+          const modeMap: Record<string, WorkspaceMode> = {
+            omni: "chat",
+            reasoner: "chat",
+            coder: "coding",
+            creative: "image",
+          };
+
+          return {
+            id: conv.conversationId,
+            title: conv.title,
+            mode: (modeMap[conv.modelId] ?? "chat") as WorkspaceMode,
+            group,
+            updatedAt: updatedAt.toLocaleTimeString("id-ID", {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+            modelId: conv.modelId as ModelId,
+            messages,
+          };
+        });
+
+        setConversations(loaded);
+      } catch (err) {
+        console.error("Gagal load riwayat chat:", err);
+      }
+    };
+    loadHistory();
+  }, []);
+
+  // Dark mode class
   useEffect(() => {
     const root = document.documentElement;
-    if (isDark) {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
+    if (isDark) root.classList.add("dark");
+    else root.classList.remove("dark");
   }, [isDark]);
 
-  // Close model selector dropdown on outside click
+  // Close model dropdown on outside click
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (modelMenuRef.current && !modelMenuRef.current.contains(event.target as Node)) {
+    const handler = (e: MouseEvent) => {
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
         setIsModelMenuOpen(false);
       }
     };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
   }, []);
 
-  // Stop any running generation timers
   const stopGeneration = useCallback(() => {
-    if (thinkTimerRef.current) {
-      clearTimeout(thinkTimerRef.current);
-      thinkTimerRef.current = null;
-    }
-    if (streamTimerRef.current) {
-      clearInterval(streamTimerRef.current);
-      streamTimerRef.current = null;
-    }
+    if (thinkTimerRef.current) { clearTimeout(thinkTimerRef.current); thinkTimerRef.current = null; }
+    if (streamTimerRef.current) { clearInterval(streamTimerRef.current); streamTimerRef.current = null; }
     setThinkingMsgId(null);
     setStreamingMsgId(null);
   }, []);
@@ -187,9 +235,9 @@ export function AIChatWorkspace() {
     [stopGeneration]
   );
 
-  // Keyboard shortcuts (Ctrl+K for New Chat, Ctrl+B for Sidebar)
+  // Keyboard shortcuts
   useEffect(() => {
-    const handleGlobalKeys = (e: KeyboardEvent) => {
+    const handler = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         handleNewChat();
@@ -199,84 +247,68 @@ export function AIChatWorkspace() {
         setIsSidebarDesktop((prev) => !prev);
       }
     };
-    window.addEventListener("keydown", handleGlobalKeys);
-    return () => window.removeEventListener("keydown", handleGlobalKeys);
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
   }, [handleNewChat]);
 
   const scrollToBottom = useCallback((smooth = true) => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    el.scrollTo({
-      top: el.scrollHeight,
-      behavior: smooth ? "smooth" : "auto",
-    });
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? "smooth" : "auto" });
   }, []);
 
   const handleScroll = () => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-    setShowScrollBottom(distanceFromBottom > 140);
+    setShowScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 140);
   };
 
-  // Auto-scroll when messages update
   useEffect(() => {
-    if (!showScrollBottom) {
-      scrollToBottom(true);
-    }
+    if (!showScrollBottom) scrollToBottom(true);
   }, [activeConversation?.messages, showScrollBottom, scrollToBottom]);
 
   const startAssistantStreaming = useCallback(
-    (
+    async (
       targetConvId: string,
       assistantMsgId: string,
-      promptText: string,
       modelUsed: ModelId,
-      modeUsed: WorkspaceMode,
-      useThink: boolean,
-      useSearch: boolean
+      conversationHistory: { role: "user" | "assistant"; content: string }[],
+      userUuid: string,
+      conversationTitle: string
     ) => {
-      const reply = generateMockAIResponse(promptText, modelUsed, {
-        deepThink: useThink,
-        webSearch: useSearch,
-        mode: modeUsed,
-      });
-
-      const needsThinkingDelay = Boolean(reply.thinkingSteps && reply.thinkingSteps.length > 0);
-      if (needsThinkingDelay) {
-        setThinkingMsgId(assistantMsgId);
-      }
+      setThinkingMsgId(assistantMsgId);
       setStreamingMsgId(assistantMsgId);
 
-      const beginTokenStream = () => {
+      try {
+        const result = await sendChatToAPI({
+          messages: conversationHistory,
+          modelId: modelUsed,
+          userUuid,
+          conversationId: targetConvId,
+          conversationTitle,
+        });
+
         setThinkingMsgId(null);
 
-        // Attach thinking metadata & media preview first
+        // Simpan providerName ke message
         setConversations((prev) =>
           prev.map((c) => {
             if (c.id !== targetConvId) return c;
             return {
               ...c,
               messages: c.messages.map((m) =>
-                m.id === assistantMsgId
-                  ? {
-                      ...m,
-                      thinkingSteps: reply.thinkingSteps,
-                      thinkingDuration: reply.thinkingDuration,
-                      mediaPreview: reply.mediaPreview,
-                    }
-                  : m
+                m.id === assistantMsgId ? { ...m, providerName: result.providerName } : m
               ),
             };
           })
         );
 
-        const words = reply.content.split(/(\s+)/);
+        // Stream token-by-token
+        const words = result.content.split(/(\s+)/);
         let wordIndex = 0;
 
         streamTimerRef.current = setInterval(() => {
-          const step = 2; // stream 2 tokens per tick for snappy natural cadence
-          wordIndex = Math.min(wordIndex + step, words.length);
+          wordIndex = Math.min(wordIndex + 2, words.length);
           const partialText = words.slice(0, wordIndex).join("");
 
           setConversations((prev) =>
@@ -299,12 +331,21 @@ export function AIChatWorkspace() {
             setStreamingMsgId(null);
           }
         }, 26);
-      };
-
-      if (needsThinkingDelay) {
-        thinkTimerRef.current = setTimeout(beginTokenStream, 850);
-      } else {
-        thinkTimerRef.current = setTimeout(beginTokenStream, 220);
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : "Gagal mendapatkan respons dari AI.";
+        setThinkingMsgId(null);
+        setStreamingMsgId(null);
+        setConversations((prev) =>
+          prev.map((c) => {
+            if (c.id !== targetConvId) return c;
+            return {
+              ...c,
+              messages: c.messages.map((m) =>
+                m.id === assistantMsgId ? { ...m, content: `⚠️ **Error:** ${errorMsg}` } : m
+              ),
+            };
+          })
+        );
       }
     },
     []
@@ -315,6 +356,9 @@ export function AIChatWorkspace() {
     if (!promptText && attachments.length === 0) return;
     if (!(await checkGenerationAccess())) return;
 
+    const userUuid = await getSessionUserAction();
+    if (!userUuid) { router.push("/auth/login"); return; }
+
     stopGeneration();
     setShowScrollBottom(false);
 
@@ -322,7 +366,6 @@ export function AIChatWorkspace() {
     const userMsgId = createUniqueId("msg-u");
     const assistantMsgId = createUniqueId("msg-a");
     const currentAttachments = overridePrompt ? [] : [...attachments];
-    const shouldThink = deepThink || Boolean(currentModel.thinkingByDefault);
 
     const userMessage = {
       id: userMsgId,
@@ -342,18 +385,18 @@ export function AIChatWorkspace() {
     };
 
     let targetConvId = activeConvId;
-    const modeForConv = activeConversation?.mode || activeMode;
+    let conversationTitle = activeConversation?.title ?? "";
 
     if (!targetConvId) {
       targetConvId = createUniqueId("conv");
-      const generatedTitle =
+      conversationTitle =
         userMessage.content.length > 40
           ? `${userMessage.content.slice(0, 40)}...`
           : userMessage.content;
 
       const newConversation: Conversation = {
         id: targetConvId,
-        title: generatedTitle,
+        title: conversationTitle,
         mode: activeMode,
         group: "Hari Ini",
         updatedAt: "Baru saja",
@@ -366,48 +409,37 @@ export function AIChatWorkspace() {
       setConversations((prev) =>
         prev.map((c) =>
           c.id === targetConvId
-            ? {
-                ...c,
-                updatedAt: "Baru saja",
-                modelId: selectedModel,
-                messages: [...c.messages, userMessage, placeholderAssistant],
-              }
+            ? { ...c, updatedAt: "Baru saja", modelId: selectedModel, messages: [...c.messages, userMessage, placeholderAssistant] }
             : c
         )
       );
     }
 
-    if (!overridePrompt) {
-      setInput("");
-      setAttachments([]);
-    }
+    if (!overridePrompt) { setInput(""); setAttachments([]); }
 
-    startAssistantStreaming(
-      targetConvId,
-      assistantMsgId,
-      userMessage.content,
-      selectedModel,
-      modeForConv,
-      shouldThink,
-      webSearch
-    );
+    const currentConv = conversations.find((c) => c.id === targetConvId);
+    const existingMessages = currentConv
+      ? currentConv.messages.filter((m) => m.content).map((m) => ({ role: m.role, content: m.content }))
+      : [];
+    const conversationHistory = [...existingMessages, { role: "user" as const, content: userMessage.content }];
+
+    await startAssistantStreaming(targetConvId, assistantMsgId, selectedModel, conversationHistory, userUuid, conversationTitle);
   };
 
   const handleRegenerate = async (assistantMsgIndex: number) => {
     if (!activeConversation) return;
 
-    // Find preceding user message
     const precedingUser = [...activeConversation.messages.slice(0, assistantMsgIndex)]
       .reverse()
       .find((m) => m.role === "user");
-
     if (!precedingUser) return;
     if (!(await checkGenerationAccess())) return;
 
-    stopGeneration();
+    const userUuid = await getSessionUserAction();
+    if (!userUuid) { router.push("/auth/login"); return; }
 
+    stopGeneration();
     const targetMsg = activeConversation.messages[assistantMsgIndex];
-    const shouldThink = deepThink || Boolean(currentModel.thinkingByDefault);
 
     setConversations((prev) =>
       prev.map((c) => {
@@ -416,29 +448,19 @@ export function AIChatWorkspace() {
           ...c,
           messages: c.messages.map((m) =>
             m.id === targetMsg.id
-              ? {
-                  ...m,
-                  content: "",
-                  modelId: selectedModel,
-                  thinkingSteps: undefined,
-                  thinkingDuration: undefined,
-                  timestamp: getFormattedTime(),
-                }
+              ? { ...m, content: "", modelId: selectedModel, thinkingSteps: undefined, thinkingDuration: undefined, timestamp: getFormattedTime() }
               : m
           ),
         };
       })
     );
 
-    startAssistantStreaming(
-      activeConversation.id,
-      targetMsg.id,
-      precedingUser.content,
-      selectedModel,
-      activeConversation.mode,
-      shouldThink,
-      webSearch
-    );
+    const conversationHistory = activeConversation.messages
+      .slice(0, assistantMsgIndex)
+      .filter((m) => m.content)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    await startAssistantStreaming(activeConversation.id, targetMsg.id, selectedModel, conversationHistory, userUuid, activeConversation.title);
   };
 
   const handleFeedback = (msgId: string, type: "like" | "dislike") => {
@@ -449,9 +471,7 @@ export function AIChatWorkspace() {
         return {
           ...c,
           messages: c.messages.map((m) =>
-            m.id === msgId
-              ? { ...m, feedback: m.feedback === type ? null : type }
-              : m
+            m.id === msgId ? { ...m, feedback: m.feedback === type ? null : type } : m
           ),
         };
       })
@@ -464,20 +484,25 @@ export function AIChatWorkspace() {
     setIsTransitioningView(true);
     setTimeout(() => {
       const found = conversations.find((c) => c.id === id);
-      if (found) {
-        setSelectedModel(found.modelId);
-        setActiveMode(found.mode);
-      }
+      if (found) { setSelectedModel(found.modelId); setActiveMode(found.mode); }
       setActiveConvId(id);
       setIsTransitioningView(false);
     }, 140);
   };
 
-  const handleDeleteConversation = (id: string) => {
-    setConversations((prev) => prev.filter((c) => c.id !== id));
-    if (activeConvId === id) {
-      handleNewChat();
+  const handleDeleteConversation = async (id: string) => {
+    const userUuid = await getSessionUserAction();
+    if (userUuid) {
+      try {
+        await fetch(`/api/chat/history?userUuid=${encodeURIComponent(userUuid)}&conversationId=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+      } catch (err) {
+        console.error("Gagal hapus conversation dari MongoDB:", err);
+      }
     }
+    setConversations((prev) => prev.filter((c) => c.id !== id));
+    if (activeConvId === id) handleNewChat();
   };
 
   const handleAddAttachment = (file: File) => {
@@ -488,16 +513,7 @@ export function AIChatWorkspace() {
       : file.name.match(/\.(ts|tsx|js|jsx|py|css|json)$/i)
       ? "code"
       : "document";
-
-    setAttachments((prev) => [
-      ...prev,
-      {
-        id: createUniqueId("att"),
-        name: file.name,
-        type,
-        size: sizeLabel,
-      },
-    ]);
+    setAttachments((prev) => [...prev, { id: createUniqueId("att"), name: file.name, type, size: sizeLabel }]);
   };
 
   return (
@@ -505,12 +521,10 @@ export function AIChatWorkspace() {
       {isBooting && <ChatSkeleton isExiting={isSkeletonExiting} />}
 
       <div className="relative flex h-dvh w-full overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
-        {/* Ambient Subtle Background Glow */}
         <div className="pointer-events-none fixed inset-0 overflow-hidden">
           <div className="absolute -top-40 left-1/2 h-[420px] w-[720px] -translate-x-1/2 rounded-full bg-[var(--accent-glow)] blur-[120px]" />
         </div>
 
-        {/* Left Sidebar */}
         <ChatSidebar
           conversations={conversations}
           activeId={activeConvId}
@@ -525,12 +539,10 @@ export function AIChatWorkspace() {
           onDeleteConversation={handleDeleteConversation}
         />
 
-        {/* Main Workspace */}
         <div className="relative z-10 flex min-w-0 flex-1 flex-col">
           {/* Header */}
           <header className="flex h-15 shrink-0 items-center justify-between border-b border-[var(--border-subtle)]/70 bg-[var(--bg-app)]/75 px-3.5 backdrop-blur-md sm:px-6">
             <div className="flex items-center gap-2">
-              {/* Mobile Menu Button */}
               <button
                 type="button"
                 onClick={() => setIsSidebarMobile(true)}
@@ -540,7 +552,6 @@ export function AIChatWorkspace() {
                 <SidebarIcon className="h-4 w-4" />
               </button>
 
-              {/* Desktop Sidebar Re-open Button */}
               {!isSidebarDesktop && (
                 <button
                   type="button"
@@ -552,25 +563,18 @@ export function AIChatWorkspace() {
                 </button>
               )}
 
-              {/* Model Selector Dropdown */}
               <div ref={modelMenuRef} className="relative">
                 <button
                   type="button"
                   onClick={() => setIsModelMenuOpen((prev) => !prev)}
                   className="flex items-center gap-2 rounded-xl border border-transparent px-2.5 py-1.5 text-sm font-semibold text-[var(--text-primary)] transition-all hover:border-[var(--border-subtle)] hover:bg-[var(--bg-surface)]"
                 >
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full bg-gradient-to-tr ${currentModel.accentGradient}`}
-                  />
+                  <span className={`h-2.5 w-2.5 rounded-full bg-gradient-to-tr ${currentModel.accentGradient}`} />
                   <span>{currentModel.name}</span>
                   <span className="hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)] sm:inline-block">
                     {currentModel.badge}
                   </span>
-                  <ChevronDownIcon
-                    className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform duration-200 ${
-                      isModelMenuOpen ? "rotate-180" : ""
-                    }`}
-                  />
+                  <ChevronDownIcon className={`h-3.5 w-3.5 text-[var(--text-muted)] transition-transform duration-200 ${isModelMenuOpen ? "rotate-180" : ""}`} />
                 </button>
 
                 {isModelMenuOpen && (
@@ -585,35 +589,18 @@ export function AIChatWorkspace() {
                           <button
                             key={model.id}
                             type="button"
-                            onClick={() => {
-                              setSelectedModel(model.id);
-                              setIsModelMenuOpen(false);
-                            }}
-                            className={`flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition-all ${
-                              isSelected
-                                ? "bg-indigo-500/10 ring-1 ring-indigo-500/30"
-                                : "hover:bg-[var(--bg-surface-hover)]"
-                            }`}
+                            onClick={() => { setSelectedModel(model.id); setIsModelMenuOpen(false); }}
+                            className={`flex w-full items-start gap-3 rounded-xl p-2.5 text-left transition-all ${isSelected ? "bg-indigo-500/10 ring-1 ring-indigo-500/30" : "hover:bg-[var(--bg-surface-hover)]"}`}
                           >
-                            <span
-                              className={`mt-1 h-3 w-3 shrink-0 rounded-full bg-gradient-to-tr ${model.accentGradient}`}
-                            />
+                            <span className={`mt-1 h-3 w-3 shrink-0 rounded-full bg-gradient-to-tr ${model.accentGradient}`} />
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-xs font-semibold text-[var(--text-primary)]">
-                                  {model.name}
-                                </span>
-                                <span className="rounded-full bg-[var(--bg-sidebar)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
-                                  {model.badge}
-                                </span>
+                                <span className="text-xs font-semibold text-[var(--text-primary)]">{model.name}</span>
+                                <span className="rounded-full bg-[var(--bg-sidebar)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">{model.badge}</span>
                               </div>
-                              <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">
-                                {model.description}
-                              </p>
+                              <p className="mt-0.5 text-[11px] leading-snug text-[var(--text-muted)]">{model.description}</p>
                             </div>
-                            {isSelected && (
-                              <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />
-                            )}
+                            {isSelected && <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-indigo-400" />}
                           </button>
                         );
                       })}
@@ -623,7 +610,6 @@ export function AIChatWorkspace() {
               </div>
             </div>
 
-            {/* Right Header Controls */}
             <div className="flex items-center gap-1.5">
               {activeConversation && (
                 <button
@@ -636,23 +622,18 @@ export function AIChatWorkspace() {
                   <span className="hidden sm:inline">Baru</span>
                 </button>
               )}
-
               <button
                 type="button"
                 onClick={() => setIsDark((prev) => !prev)}
                 title={isDark ? "Ubah ke Mode Terang" : "Ubah ke Mode Gelap"}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]/70 text-[var(--text-muted)] transition-all hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
               >
-                {isDark ? (
-                  <SunIcon className="h-4 w-4 text-amber-400" />
-                ) : (
-                  <MoonIcon className="h-4 w-4 text-indigo-500" />
-                )}
+                {isDark ? <SunIcon className="h-4 w-4 text-amber-400" /> : <MoonIcon className="h-4 w-4 text-indigo-500" />}
               </button>
             </div>
           </header>
 
-          {/* Main Scrollable Chat Area */}
+          {/* Chat Area */}
           <main
             ref={scrollContainerRef}
             onScroll={handleScroll}
@@ -664,20 +645,14 @@ export function AIChatWorkspace() {
               }`}
             >
               {!activeConversation ? (
-                /* Welcome / Empty State */
                 <div className="my-auto flex flex-col items-center py-10 text-center">
                   <AIChatLogo className="mb-5 h-12 w-12 rounded-2xl" />
-
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${currentModeConfig.accentClass}`}
-                  >
+                  <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${currentModeConfig.accentClass}`}>
                     {currentModeConfig.label}
                   </span>
-
                   <h1 className="mt-3 text-2xl font-semibold tracking-tight text-[var(--text-primary)] sm:text-3xl">
                     {currentModeConfig.greeting}
                   </h1>
-
                   <div className="mt-7 grid w-full grid-cols-1 gap-2 text-left sm:grid-cols-2">
                     {currentSuggestions.map((item) => (
                       <button
@@ -692,7 +667,6 @@ export function AIChatWorkspace() {
                   </div>
                 </div>
               ) : (
-                /* Active Conversation Thread */
                 <div className="flex flex-col gap-6 py-6 sm:py-8">
                   {activeConversation.messages.map((msg, idx) => (
                     <MessageBubble
@@ -700,9 +674,7 @@ export function AIChatWorkspace() {
                       message={msg}
                       isStreaming={streamingMsgId === msg.id}
                       isThinking={thinkingMsgId === msg.id}
-                      onRegenerate={
-                        msg.role === "assistant" ? () => handleRegenerate(idx) : undefined
-                      }
+                      onRegenerate={msg.role === "assistant" ? () => handleRegenerate(idx) : undefined}
                       onFeedback={handleFeedback}
                     />
                   ))}
@@ -710,14 +682,10 @@ export function AIChatWorkspace() {
               )}
             </div>
 
-            {/* Scroll To Bottom Floating Button */}
             {showScrollBottom && activeConversation && (
               <button
                 type="button"
-                onClick={() => {
-                  setShowScrollBottom(false);
-                  scrollToBottom(true);
-                }}
+                onClick={() => { setShowScrollBottom(false); scrollToBottom(true); }}
                 aria-label="Gulir ke pesan terbaru"
                 className="animate-pop-in sticky bottom-4 left-1/2 z-20 mx-auto flex h-9 w-9 -translate-x-1/2 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg backdrop-blur-md transition-transform hover:scale-110"
               >
@@ -726,7 +694,7 @@ export function AIChatWorkspace() {
             )}
           </main>
 
-          {/* Bottom Composer */}
+          {/* Composer */}
           <ChatComposer
             input={input}
             setInput={setInput}
@@ -738,11 +706,11 @@ export function AIChatWorkspace() {
             setWebSearch={setWebSearch}
             attachments={attachments}
             onAddAttachment={handleAddAttachment}
-            onRemoveAttachment={(id) =>
-              setAttachments((prev) => prev.filter((item) => item.id !== id))
-            }
+            onRemoveAttachment={(id) => setAttachments((prev) => prev.filter((item) => item.id !== id))}
             onSend={() => handleSendMessage()}
             onStop={stopGeneration}
+            selectedModel={selectedModel}
+            onSelectModel={setSelectedModel}
           />
         </div>
       </div>

@@ -74,6 +74,20 @@ export async function hasActiveSessionAction(): Promise<boolean> {
   return isSessionActive(session?.expiresAt ?? null, new Date());
 }
 
+export async function getSessionUserAction(): Promise<string | null> {
+  const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+  if (!token) return null;
+
+  const session = await prisma.authSession.findUnique({
+    where: { tokenHash: hashToken(token) },
+    select: { expiresAt: true, userUuid: true },
+  });
+
+  if (!isSessionActive(session?.expiresAt ?? null, new Date())) return null;
+
+  return session?.userUuid ?? null;
+}
+
 export async function registerAction(
   _previousState: AuthActionState,
   formData: FormData

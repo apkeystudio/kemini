@@ -34,6 +34,7 @@ export interface Message {
   content: string;
   timestamp: string;
   modelId?: ModelId;
+  providerName?: string;
   thinkingSteps?: string[];
   thinkingDuration?: number;
   attachments?: Attachment[];

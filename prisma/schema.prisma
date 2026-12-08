@@ -161,3 +161,23 @@ model UserMembership {
   @@index([planId])
   @@map("user_membership")
 }
+
+model MongodbData {
+  id         Int      @id @default(autoincrement())
+  name       String
+  urlMongodb String   @map("url_mongodb")
+  createdAt  DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("mongodb_data")
+}
+
+model ChatAiApi {
+  id        Int      @id @default(autoincrement())
+  name      String
+  apiKey    String   @map("api_key")
+  createdAt DateTime @default(now()) @map("create_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("update_at") @db.Timestamptz(6)
+
+  @@map("chat_ai_api")
+}

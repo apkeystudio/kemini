@@ -212,6 +212,11 @@ export function MessageBubble({
           <span className="text-sm font-semibold text-[var(--text-primary)]">
             {model.name}
           </span>
+          {message.providerName && (
+            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+              {message.providerName}
+            </span>
+          )}
           {message.usedWebSearch && (
             <span className="inline-flex items-center gap-1 rounded-full border border-cyan-500/25 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-medium text-cyan-400">
               <GlobeIcon className="h-3 w-3" />
